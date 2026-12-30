@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>بوابة المالية والمصروفات</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- شاشة تسجيل الدخول -->
+  <div id="loginScreen" class="app-shell" style="max-width:500px; margin-top:32px;">
+    <div class="card">
+      <div style="text-align:center; margin-bottom:14px;">
+        <div class="brand-logo" style="margin:0 auto 8px;">م</div>
+        <h2 style="margin:0; color:var(--primary);">بوابة المالية والمصروفات</h2>
+        <div id="loginDbBadge" class="db-badge local" style="margin-top:8px;">غير متصل بقاعدة بيانات سحابية (حفظ محلي)</div>
+      </div>
+
+      <!-- اختيار الدور يمين ويسار بدون أسهم -->
+      <div class="role-selector" role="group" aria-label="اختيار الدور">
+        <button type="button" id="roleBtnUser" class="role-option active" onclick="selectLoginRole('user')">مستخدم</button>
+        <button type="button" id="roleBtnAdmin" class="role-option" onclick="selectLoginRole('admin')">أدمن</button>
+      </div>
+      <input type="hidden" id="loginRole" value="user" />
+
+      <!-- الحقول تحت اختيار الدور -->
+      <div class="field">
+        <label>اسم المستخدم</label>
+        <input id="loginUsername" type="text" placeholder="مثال: user1 أو أدمن" />
+      </div>
+      <div class="field">
+        <label>كلمة المرور</label>
+        <input id="loginPassword" type="password" placeholder="أدخل كلمة المرور" />
+      </div>
+
+      <div id="loginError" style="color:var(--danger); font-size:13px; margin-bottom:8px;"></div>
+
+      <div class="actions" style="justify-content:space-between; margin-bottom:10px;">
+        <button type="button" class="btn btn-primary" style="flex:1; justify-content:center;" onclick="handleLogin()">دخول</button>
+        <button type="button" class="btn btn-accent" onclick="loginWithBiometric()">دخول بالبصمة</button>
+      </div>
+
+      <div class="actions" style="justify-content:space-between; align-items:center;">
+        <button type="button" class="btn btn-outline" onclick="enrollBiometricForCurrentInput()">تفعيل بصمة الجوال للحساب</button>
+        <button type="button" class="btn btn-outline" onclick="openForgotAdminModal()">نسيت كلمة سر الأدمن</button>
+      </div>
+
+      <p id="biometricStatusText" style="font-size:12px; color:var(--muted); margin-top:10px;">
+        بصمة الجوال (WebAuthn): يمكن الدخول بالبصمة دون كتابة الرمز بعد تفعيلها على هذا الجهاز.
+      </p>
+      <p style="font-size:12px; color:var(--muted); margin-top:6px;">
+        الافتراضي: أدمن (<code>أدمن</code> / <code>0506153778</code>) — مستخدم (<code>user1</code> / <code>1234</code>).
+      </p>
+    </div>
+  </div>
+
+  <!-- التطبيق الرئيسي -->
+  <div id="appScreen" class="app-shell hidden">
+    <div class="topbar no-print">
+      <div class="brand">
+        <div id="headerLogo" class="brand-logo">م</div>
+        <div>
+          <div id="headerOrgName" style="font-weight:800; font-size:16px; color:var(--primary);">المؤسسة المالية</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+            <span id="currentUserLabel" style="font-size:12px; color:var(--muted);"></span>
+            <span id="headerDbBadge" class="db-badge local">غير متصل بقاعدة بيانات سحابية (حفظ محلي)</span>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-outline" onclick="syncFromFirebaseNow()">مزامنة الآن</button>
+        <button type="button" class="btn btn-outline" onclick="enrollBiometricForSession()">ربط بصمة الجوال</button>
+        <button type="button" class="btn btn-outline" onclick="openChangePasswordModal()">تغيير كلمة المرور</button>
+        <button type="button" class="btn btn-danger" onclick="logout()">خروج</button>
+      </div>
+    </div>
+
+    <div class="hero-card no-print">
+      <div class="hero-top">
+        <div>
+          <div style="font-size:13px; opacity:0.9;">المبلغ المتبقي</div>
+          <div id="remainingBalance" class="balance-val">0.00</div>
+        </div>
+        <div style="text-align:left; font-size:13px;">
+          <div id="activePeriodLabel">جميع الفترات</div>
+        </div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><small>الحوالات الواردة</small><strong id="kpiIncoming">0.00</strong></div>
+        <div class="kpi"><small>المصروفات</small><strong id="kpiExpenses">0.00</strong></div>
+        <div class="kpi"><small>السحب النقدي</small><strong id="kpiWithdrawals">0.00</strong></div>
+        <div class="kpi"><small>عدد الفواتير</small><strong id="kpiReceipts">0</strong></div>
+      </div>
+    </div>
+
+    <div class="tabs no-print">
+      <button type="button" class="tab-btn active" data-tab="portal" onclick="switchTab('portal')">البوابة والتسجيل</button>
+      <button type="button" class="tab-btn" data-tab="stats" onclick="switchTab('stats')">الإحصائيات</button>
+      <button type="button" class="tab-btn" data-tab="ledger" onclick="switchTab('ledger')">السجل</button>
+      <button type="button" id="adminTabBtn" class="tab-btn hidden" data-tab="admin" onclick="switchTab('admin')">لوحة الأدمن</button>
+    </div>
+
+    <!-- تبويب البوابة -->
+    <section id="tab-portal" class="no-print">
+      <div class="grid-2">
+        <div class="card">
+          <h3>تسجيل حوالة واردة / سحب نقدي</h3>
+          <div class="field">
+            <label>النوع</label>
+            <select id="txKind">
+              <option value="incoming">حوالة واردة</option>
+              <option value="withdrawal">سحب نقدي</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>المبلغ</label>
+            <input id="txAmount" type="number" step="0.01" min="0" placeholder="0.00" />
+          </div>
+          <div class="field">
+            <label>التاريخ</label>
+            <input id="txDate" type="date" />
+          </div>
+          <div class="field">
+            <label>ملاحظة</label>
+            <input id="txNote" type="text" placeholder="رقم الحوالة أو بيان السحب" />
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" onclick="addNonExpenseTx()">حفظ العملية</button>
+            <button type="button" class="btn btn-wa" onclick="sendUserSummaryWhatsApp()">إرسال ملخص واتساب</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>تسجيل مصروف وفاتورة (ماسح الكاميرا + GPS)</h3>
+          <div class="field">
+            <label>تبويب المصروف</label>
+            <select id="expCategory"></select>
+          </div>
+          <div class="field">
+            <label>المبلغ</label>
+            <input id="expAmount" type="number" step="0.01" min="0" placeholder="0.00" />
+          </div>
+          <div class="field">
+            <label>التاريخ</label>
+            <input id="expDate" type="date" />
+          </div>
+          <div id="dynamicInvoiceFields"></div>
+
+          <!-- موقع GPS عند تسجيل الفاتورة -->
+          <div class="gps-box">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="font-size:13px; color:var(--primary);">موقع تسجيل الفاتورة (GPS)</strong>
+              <button type="button" class="btn btn-outline" style="padding:6px 10px; font-size:12px;" onclick="captureGpsLocation()">تحديث الموقع</button>
+            </div>
+            <div id="gpsStatusText" style="font-size:12px; color:var(--muted); margin-top:4px;">جاري تحديد الموقع...</div>
+          </div>
+
+          <div class="scanner-box">
+            <video id="cameraVideo" class="hidden" autoplay playsinline></video>
+            <img id="capturedPreview" class="hidden" alt="معاينة الفاتورة" />
+            <div class="crop-frame"></div>
+            <span id="scannerPlaceholder" style="color:#fff; font-size:13px;">افتح الكاميرا أو ارفع صورة الفاتورة</span>
+          </div>
+          <div class="field">
+            <label>تضييق إطار الورقة (%)</label>
+            <input id="cropInset" type="range" min="2" max="25" value="12" oninput="updateCropFrame()" />
+          </div>
+          <div class="actions" style="margin-bottom:10px;">
+            <button type="button" class="btn btn-outline" onclick="startCamera()">تشغيل الكاميرا</button>
+            <button type="button" class="btn btn-accent" onclick="captureCroppedInvoice()">التقاط وتحديد الورقة</button>
+            <button type="button" class="btn btn-outline" onclick="stopCamera()">إيقاف</button>
+            <input id="fileUpload" type="file" accept="image/*" onchange="handleFileUpload(event)" />
+          </div>
+          <button type="button" class="btn btn-primary" onclick="addExpenseTx()">حفظ المصروف</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- تبويب الإحصائيات -->
+    <section id="tab-stats" class="hidden no-print">
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <h3 style="margin:0;">إحصائيات المصروفات حسب التبويب</h3>
+          <input id="statsMonth" type="month" onchange="renderStats()" />
+        </div>
+        <div id="capsuleChart" class="capsule-chart"></div>
+      </div>
+    </section>
+
+    <!-- تبويب السجل -->
+    <section id="tab-ledger" class="hidden no-print">
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+          <h3 style="margin:0;">سجل العمليات الواردة والصادرة</h3>
+          <div class="actions no-print">
+            <button type="button" class="btn btn-accent" onclick="openExportPdfModal()">تصدير / طباعة PDF (A4)</button>
+            <button type="button" class="btn btn-wa" onclick="sendAdminReportWhatsApp()">إرسال واتساب</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>التاريخ</th>
+                <th>النوع</th>
+                <th>التبويب</th>
+                <th>المبلغ</th>
+                <th>بيانات الفاتورة / الملاحظة</th>
+                <th>موقع GPS</th>
+                <th>الصورة</th>
+                <th>المستخدم</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- لوحة الأدمن -->
+    <section id="tab-admin" class="hidden no-print">
+      <div class="grid-2">
+        <div class="card">
+          <h3>إعدادات المنشأة والألوان والربط الحقيقي بـ Firebase</h3>
+          <div class="field"><label>اسم المؤسسة</label><input id="cfgOrgName" type="text" /></div>
+          <div class="field"><label>بيانات المنشأة (العنوان / السجل / الجوال)</label><input id="cfgOrgDetails" type="text" placeholder="مثال: الرياض - سجل تجاري 1010... - 050..." /></div>
+          <div class="field"><label>شعار المؤسسة (صورة)</label><input id="cfgLogoFile" type="file" accept="image/*" onchange="handleLogoUpload(event)" /></div>
+          <div class="grid-2" style="gap:8px; margin-bottom:0;">
+            <div class="field"><label>اللون الأساسي</label><input id="cfgPrimary" type="color" /></div>
+            <div class="field"><label>اللون الذهبي</label><input id="cfgAccent" type="color" /></div>
+          </div>
+          <div class="field"><label>رقم واتساب استعادة الأدمن</label><input id="cfgWaPhone" type="text" /></div>
+          <div class="field">
+            <label>إعدادات Firebase (JSON كامل للمشروع)</label>
+            <textarea id="cfgFirebase" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","appId":"..."}'></textarea>
+          </div>
+          <div class="field">
+            <label>مسار/معرّف الغرفة أو المنشأة في Firestore (workspaceId)</label>
+            <input id="cfgWorkspaceId" type="text" placeholder="default-org" />
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" onclick="saveAdminSettings()">حفظ الإعدادات</button>
+            <button type="button" class="btn btn-accent" onclick="connectAndSyncFirebase()">اتصال ومزامنة Firebase</button>
+            <button type="button" class="btn btn-outline" onclick="disconnectFirebase()">فصل السحابة</button>
+          </div>
+          <p id="firebaseSyncLog" style="font-size:12px; color:var(--muted); margin-top:8px;">لم يتم تفعيل المزامنة السحابية بعد.</p>
+        </div>
+
+        <div class="card">
+          <h3>إدارة المستخدمين وكلمات المرور</h3>
+          <div class="grid-2" style="gap:8px; margin-bottom:8px;">
+            <div class="field"><label>اسم المستخدم</label><input id="newUserName" type="text" placeholder="user2" /></div>
+            <div class="field"><label>كلمة المرور</label><input id="newUserPass" type="text" placeholder="1234" /></div>
+          </div>
+          <button type="button" class="btn btn-primary" style="margin-bottom:10px;" onclick="addUser()">إضافة مستخدم</button>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>المستخدم</th><th>الدور</th><th>كلمة المرور</th><th>بصمة</th><th>إجراء</th></tr></thead>
+              <tbody id="usersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>تبويبات المصروفات</h3>
+          <div class="actions" style="margin-bottom:10px;">
+            <input id="newCatName" type="text" placeholder="اسم التبويب" style="flex:1; padding:9px; border-radius:10px; border:1px solid var(--border);" />
+            <input id="newCatColor" type="color" value="#4b1d7a" />
+            <button type="button" class="btn btn-primary" onclick="addCategory()">إضافة</button>
+          </div>
+          <div id="categoriesList" class="actions"></div>
+        </div>
+
+        <div class="card">
+          <h3>حقول الفاتورة المخصصة</h3>
+          <div class="actions" style="margin-bottom:10px;">
+            <input id="newFieldLabel" type="text" placeholder="مثال: اسم البائع / رقم الفاتورة" style="flex:1; padding:9px; border-radius:10px; border:1px solid var(--border);" />
+            <select id="newFieldType" style="padding:9px; border-radius:10px; border:1px solid var(--border);">
+              <option value="text">نص</option>
+              <option value="number">رقم</option>
+              <option value="date">تاريخ</option>
+            </select>
+            <button type="button" class="btn btn-primary" onclick="addCustomField()">إضافة</button>
+          </div>
+          <div id="customFieldsList" class="actions"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>تنظيف صور الفواتير حسب التاريخ (الإبقاء على السجل المالي)</h3>
+        <div class="actions" style="margin-bottom:10px;">
+          <label>من: <input id="purgeFrom" type="date" /></label>
+          <label>إلى: <input id="purgeTo" type="date" /></label>
+          <button type="button" class="btn btn-outline" onclick="previewPurge()">معاينة</button>
+          <button type="button" class="btn btn-danger" onclick="purgeImagesByDate()">حذف الصور فقط</button>
+        </div>
+        <div id="purgeSummary" style="font-size:13px; color:var(--muted);">لم يتم تحديد فترة بعد.</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- حاوية طباعة PDF A4 المخصصة -->
+  <div id="printReportSheet" class="print-sheet hidden">
+    <div class="print-header">
+      <div class="print-brand">
+        <div id="printLogoBox" class="print-logo">م</div>
+        <div>
+          <div id="printOrgName" class="print-org-name">المؤسسة المالية</div>
+          <div id="printOrgDetails" class="print-org-details"></div>
+        </div>
+      </div>
+      <div class="print-meta">
+        <div>تقرير مالي (A4)</div>
+        <div id="printDate"></div>
+      </div>
+    </div>
+    <div id="printSummaryBlock" class="print-summary"></div>
+    <div id="printSectionsContainer"></div>
+  </div>
+
+  <!-- نافذة اختيار جداول وأقسام تصدير PDF (A4) -->
+  <div id="exportPdfModal" class="modal-backdrop hidden no-print">
+    <div class="modal">
+      <h3 style="margin-top:0; color:var(--primary);">تخصيص تصدير PDF (A4)</h3>
+      <p style="font-size:13px; color:var(--muted); margin-top:0;">اختر الجداول والأقسام التي تريد تضمينها في الملف:</p>
+      <label class="check-row"><input type="checkbox" id="optSummary" checked /> ملخص الأرصدة والمتبقي</label>
+      <label class="check-row"><input type="checkbox" id="optIncoming" checked /> جدول الحوالات الواردة</label>
+      <label class="check-row"><input type="checkbox" id="optExpenses" checked /> جدول المصروفات والفواتير</label>
+      <label class="check-row"><input type="checkbox" id="optWithdrawals" checked /> جدول السحب النقدي</label>
+      <label class="check-row"><input type="checkbox" id="optCategoryStats" /> جدول إحصائيات التبويبات</label>
+      <label class="check-row"><input type="checkbox" id="optUsers" /> جدول المستخدمين (أدمن فقط)</label>
+      <div class="actions" style="margin-top:14px;">
+        <button type="button" class="btn btn-primary" onclick="runCustomA4PdfPrint()">توليد وطباعة PDF</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('exportPdfModal')">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة تغيير كلمة المرور -->
+  <div id="pwdModal" class="modal-backdrop hidden no-print">
+    <div class="modal">
+      <h3 style="margin-top:0; color:var(--primary);">تغيير كلمة المرور</h3>
+      <div class="field"><label>كلمة المرور الحالية</label><input id="pwdCurrent" type="password" /></div>
+      <div class="field"><label>كلمة المرور الجديدة</label><input id="pwdNew" type="password" /></div>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" onclick="submitChangePassword()">حفظ</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('pwdModal')">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة نسيت كلمة سر الأدمن -->
+  <div id="forgotModal" class="modal-backdrop hidden no-print">
+    <div class="modal">
+      <h3 style="margin-top:0; color:var(--primary);">استعادة كلمة سر الأدمن</h3>
+      <p style="font-size:13px; color:var(--muted);">سيتم توليد رمز تحقق وفتحه على واتساب الرقم المحدد لإعادة تعيين كلمة سر الأدمن.</p>
+      <div class="actions" style="margin-bottom:12px;">
+        <button type="button" class="btn btn-wa" onclick="sendAdminResetWhatsApp()">إرسال الكود للواتساب</button>
+      </div>
+      <div class="field"><label>رمز التحقق</label><input id="resetCodeInput" type="text" placeholder="6 أرقام" /></div>
+      <div class="field"><label>كلمة سر الأدمن الجديدة</label><input id="resetNewPassInput" type="password" /></div>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" onclick="applyAdminReset()">تعيين كلمة السر</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('forgotModal')">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="cropCanvas" class="hidden"></canvas>
+  <script type="module" src="firebase-sync.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
